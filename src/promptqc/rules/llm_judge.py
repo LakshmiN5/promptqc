@@ -238,19 +238,20 @@ class LLMJudgeRule(BaseRule):
             provider_kwargs = _resolve_provider_kwargs(self.model)
             base_kwargs.update(provider_kwargs)
 
-            # Try with structured JSON output first (supported by OpenAI, Groq, etc.)
-            # Fall back gracefully for providers that don't support it.
-            try:
-                response = completion(
-                    **base_kwargs,
-                    response_format={"type": "json_object"},
-                )
-            except Exception:
-                # Provider doesn't support response_format — fall back to
-                # prompt-only JSON enforcement (the system prompt already
-                # instructs JSON output, and _parse_judge_response handles
-                # markdown fences and other common formatting issues).
+            if provider_kwargs.get("model") == "openai/MiniMax-M4":
+                # Direct MiniMax M4 fixes temperature at 1. The judge prompt
+                # already requests JSON without needing a JSON-mode parameter.
+                del base_kwargs["temperature"]
                 response = completion(**base_kwargs)
+            else:
+                # Try structured output first; fall back to the JSON prompt.
+                try:
+                    response = completion(
+                        **base_kwargs,
+                        response_format={"type": "json_object"},
+                    )
+                except Exception:
+                    response = completion(**base_kwargs)
 
             response_text = response.choices[0].message.content
             judge_issues = _parse_judge_response(response_text)
